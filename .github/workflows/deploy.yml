@@ -1,0 +1,125 @@
+name: Deploy .treeignore docs to GitHub Pages
+
+on:
+  push:
+    branches:
+      - v4
+  repository_dispatch:
+    types: [docs-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout website repo (Quartz)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Checkout treeignore docs
+        uses: actions/checkout@v4
+        with:
+          repository: ciroalo/treeignore
+          path: _treeignore_source
+
+      - name: Prepare content from treeignore repo
+        run: |
+          # Clean default content
+          rm -rf content/*
+
+          # Copy the landing page (kept in this repo)
+          cp _content_overrides/index.md content/index.md
+
+          # Copy docs
+          cp _treeignore_source/docs/format.md content/format.md
+          cp _treeignore_source/docs/matching.md content/matching.md
+          cp _treeignore_source/docs/profiles.md content/profiles.md
+          cp _treeignore_source/docs/resolution.md content/resolution.md
+          cp _treeignore_source/docs/tags.md content/tags.md
+
+          # Copy examples into a subfolder
+          mkdir -p content/examples
+          cp _treeignore_source/examples/basic.treeignore content/examples/basic.treeignore.md
+          cp _treeignore_source/examples/profiles.treeignore content/examples/profiles.treeignore.md
+          cp _treeignore_source/examples/full.treeignore content/examples/full.treeignore.md
+
+          # Fix internal doc links so they work in Quartz
+          # (remove docs/ prefix and .md extension from links)
+          find content -name '*.md' -exec sed -i \
+            -e 's|\](docs/||g' \
+            -e 's|\](matching\.md)|\](matching)|g' \
+            -e 's|\](format\.md)|\](format)|g' \
+            -e 's|\](profiles\.md)|\](profiles)|g' \
+            -e 's|\](resolution\.md)|\](resolution)|g' \
+            -e 's|\](tags\.md)|\](tags)|g' \
+            {} +
+
+          # Wrap .treeignore example files in markdown code blocks
+          for f in content/examples/*.treeignore.md; do
+            filename=$(basename "$f" .treeignore.md)
+            {
+              echo "---"
+              echo "title: \"${filename}.treeignore\""
+              echo "---"
+              echo ""
+              echo "\`\`\`bash"
+              # Read original content (skip any frontmatter we just added)
+              cat "$f" | grep -v '^---$' | sed '/^$/!b; N; /^\n$/d'
+              echo "\`\`\`"
+            } > "${f}.tmp"
+            mv "${f}.tmp" "$f"
+          done
+
+          # Add frontmatter to docs that don't have it
+          for f in content/format.md content/matching.md content/profiles.md content/resolution.md content/tags.md; do
+            if ! head -1 "$f" | grep -q '^---'; then
+              title=$(head -1 "$f" | sed 's/^# //')
+              {
+                echo "---"
+                echo "title: \"${title}\""
+                echo "---"
+                echo ""
+                cat "$f"
+              } > "${f}.tmp"
+              mv "${f}.tmp" "$f"
+            fi
+          done
+
+          # Cleanup
+          rm -rf _treeignore_source
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Build Quartz
+        run: npx quartz build
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
