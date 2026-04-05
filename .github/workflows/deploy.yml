@@ -83,7 +83,7 @@ jobs:
           # Add frontmatter to docs that don't have it
           for f in content/format.md content/matching.md content/profiles.md content/resolution.md content/tags.md; do
             if ! head -1 "$f" | grep -q '^---'; then
-              title=$(head -1 "$f" | sed 's/^# //')
+              title=$(basename "$f" .md)
               {
                 echo "---"
                 echo "title: \"${title}\""
