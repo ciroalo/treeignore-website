@@ -29,7 +29,7 @@ jobs:
       - name: Checkout treeignore docs
         uses: actions/checkout@v4
         with:
-          repository: ciroalo/treeignore
+          repository: ciroalo/.treeignore
           path: _treeignore_source
 
       - name: Prepare content from treeignore repo
